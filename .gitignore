@@ -1,0 +1,35 @@
+# .NET
+bin/
+obj/
+backend/wwwroot/
+
+# Node / Vite
+node_modules/
+frontend/dist/
+# Artefakty budowania TypeScript (generowane z *.ts przez tsc -b)
+*.tsbuildinfo
+frontend/vite.config.js
+frontend/vite.config.d.ts
+
+# Dane runtime
+app-data/
+backend/*.db
+backend/*.db-*
+*.log
+
+# Wygenerowane obrazy Docker (do wgrania w Portainer)
+dist-images/
+# Spakowany prebudowany graf
+dist-graph/
+graphhopper/data/*
+!graphhopper/data/.gitkeep
+
+# IDE / OS
+.vs/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
+
+# Claude Code — lokalne ustawienia
+.claude/settings.local.json

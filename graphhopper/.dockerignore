@@ -1,0 +1,2 @@
+# Nie wysyłaj mapy ani cache do kontekstu budowania obrazu GraphHoppera.
+data/

@@ -1,0 +1,48 @@
+# Konfiguracja GraphHoppera dla BikeRoutes (rower szosowy, obszar: Polska).
+# Uruchamiany w kontenerze israelhikingmap/graphhopper: ./graphhopper.sh -c /data/config.yml
+graphhopper:
+  # Plik mapy (Geofabrik). Umieść poland-latest.osm.pbf w katalogu ./graphhopper/data.
+  datareader.file: /data/poland-latest.osm.pbf
+  # Katalog cache grafu (tworzony przy pierwszym imporcie; kolejne starty są szybkie).
+  graph.location: /data/graph-cache
+
+  # MMAP: graf trzymany w plikach mapowanych (nie w stercie JVM), doczytywany na żądanie.
+  # Pozwala serwować trasy przy bardzo małym RAM (region ~150–300 MB) i niskim -Xmx.
+  graph.dataaccess: MMAP
+
+  # Profil roweru szosowego zbudowany na wbudowanych custom modelach GraphHoppera.
+  profiles:
+    - name: racingbike
+      custom_model_files: [racingbike.json, bike_elevation.json]
+
+  # Przygotowania Landmark (LM) przyspieszają zapytania, ale to GŁÓWNE źródło zużycia RAM/CPU
+  # przy imporcie — na NAS-ie potrafią zabić system. Domyślnie WYŁĄCZONE (dla jednego użytkownika
+  # różnica w szybkości jest do zaakceptowania). Aby włączyć na mocnym hoście — odkomentuj:
+  # profiles_lm:
+  #   - profile: racingbike
+
+  # Encoded values: wymagane przez profil racingbike ORAZ nasz per-request custom_model
+  # (average_slope/surface/road_class dla płasko-górzysto i unikania nawierzchni).
+  # Uwaga (GraphHopper 12): przy ręcznym ustawieniu tej listy trzeba podać komplet EV
+  # potrzebnych przez profil, inaczej import zgłasza błąd.
+  graph.encoded_values: average_slope, max_slope, surface, road_class, road_environment, racingbike_priority, bike_network, mtb_rating, hike_rating, bike_road_access, racingbike_access, ferry_speed, racingbike_average_speed
+
+  # Dane wysokościowe — potrzebne dla nachyleń (average_slope) i profilu wysokości.
+  graph.elevation.provider: srtm
+  graph.elevation.cache_dir: /data/elevation-cache
+
+  # Rower i tak nie korzysta z autostrad/dróg ekspresowych — pomijamy je przy imporcie.
+  import.osm.ignored_highways: motorway,trunk
+
+# Sekcja serwera (Dropwizard). Nasłuch na 0.0.0.0, by kontener aplikacji mógł się połączyć.
+server:
+  application_connectors:
+    - type: http
+      port: 8989
+      bind_host: 0.0.0.0
+  admin_connectors:
+    - type: http
+      port: 8990
+      bind_host: 0.0.0.0
+  request_log:
+    appenders: []

@@ -1,0 +1,52 @@
+# Jeden stack dla całej aplikacji BikeRoutes.
+# Uruchomienie:  docker compose up -d --build
+# Pierwszy start GraphHoppera importuje mapę Polski (kilka–kilkanaście minut).
+
+services:
+  graphhopper:
+    image: israelhikingmap/graphhopper:latest
+    container_name: bikeroutes-graphhopper
+    # Uruchom naszą konfigurację zamiast domyślnej config-example.yml.
+    # -o wymusza /data/graph-cache (inaczej skrypt użyłby /data/default-gh, ignorując config).
+    entrypoint: ["./graphhopper.sh", "-c", "/data/config.yml", "-o", "/data/graph-cache"]
+    # Twarde limity chronią NAS przed zapchaniem RAM/CPU podczas importu.
+    mem_limit: 1800m
+    cpus: 1.5
+    environment:
+      # Pamięć JVM (bez -Xms). Bez LM województwo importuje się i działa w ~1.5 GB.
+      # Cała Polska wymaga więcej (podnieś -Xmx i mem_limit) — na NAS-ie użyj województwa.
+      - JAVA_OPTS=-Xmx1500m
+    volumes:
+      # Katalog z mapą (poland-latest.osm.pbf), cache grafu, wysokości i configiem.
+      - ./graphhopper/data:/data
+      - ./graphhopper/config.yml:/data/config.yml:ro
+    healthcheck:
+      # Port 8989 otwiera się dopiero PO zakończeniu importu — aplikacja poczeka.
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8989' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 40
+      start_period: 900s
+    restart: unless-stopped
+
+  app:
+    build: .
+    container_name: bikeroutes-app
+    depends_on:
+      graphhopper:
+        condition: service_healthy
+    environment:
+      - GraphHopper__BaseUrl=http://graphhopper:8989
+      - Database__Path=/data/bikeroutes.db
+      # Parametry generowania — wartości POCZĄTKOWE (seed). Później zmieniaj w aplikacji
+      # przez ⚙ Ustawienia (zapis w bazie).
+      - Generation__MaxDistanceKm=50
+      - Generation__LoopTolerance=0.10
+      - Generation__LoopBudgetSeconds=10
+      - Generation__AvgSpeedKmh=22
+    ports:
+      - "8200:8200"
+    volumes:
+      # Trwałe przechowywanie bazy zapisanych tras (SQLite).
+      - ./app-data:/data
+    restart: unless-stopped

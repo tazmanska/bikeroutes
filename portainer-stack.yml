@@ -1,0 +1,68 @@
+# Stack dla Portainera — JEDEN stack z obydwoma serwisami (app + graphhopper).
+# Oba serwisy są w tej samej sieci (bikeroutes-net), dzięki czemu app rozwiązuje nazwę
+# "graphhopper" — NIE twórz tych kontenerów osobno, bo wtedy nazwa się nie rozwiąże.
+#
+# Przed wdrożeniem:
+#  1) Zaimportuj oba obrazy w Portainer → Images → Import (bikeroutes-app, bikeroutes-graphhopper).
+#  2) Wgraj gotowy graf do gh-data (patrz uwaga o nazwie katalogu niżej).
+#  3) Dostosuj bazową ścieżkę /volume1/docker/bikeroutes do swojego udziału na NAS-ie.
+#
+# Domyślnie: WARIANT ULTRA-LEKKI (512 MB / 0.3 CPU) — NAS tylko wczytuje gotowy graf, bez importu.
+# Zweryfikowane na regionie podkarpackie: serwowanie ~140 MB RAM, trasa ~1 s.
+services:
+  graphhopper:
+    image: bikeroutes-graphhopper:latest
+    container_name: bikeroutes-graphhopper
+    networks:
+      - bikeroutes-net
+    # Twarde limity chronią NAS przed zapchaniem RAM/CPU.
+    mem_limit: 512m
+    cpus: 0.3
+    environment:
+      - JAVA_OPTS=-Xmx350m
+    # --- WARIANT CIĘŻKI: import województwa NA NAS-ie (zamiast gotowego grafu) ---
+    # Jeśli chcesz importować mapę na NAS-ie, wgraj poland-latest.osm.pbf do gh-data
+    # i zamień 3 wartości powyżej na:
+    #   mem_limit: 1800m
+    #   cpus: 1.5
+    #   environment:
+    #     - JAVA_OPTS=-Xmx1500m
+    volumes:
+      # UWAGA o nazwie katalogu grafu w gh-data:
+      #  - obraz zbudowany z aktualnego repo szuka grafu w:   gh-data/graph-cache
+      #  - starszy obraz (sprzed poprawki -o) szuka w:         gh-data/default-gh
+      - /volume1/docker/bikeroutes/gh-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 2 bash -c '</dev/tcp/localhost/8989' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 40
+      start_period: 900s
+    restart: unless-stopped
+
+  app:
+    image: bikeroutes-app:latest
+    container_name: bikeroutes-app
+    networks:
+      - bikeroutes-net
+    depends_on:
+      graphhopper:
+        condition: service_healthy
+    environment:
+      - GraphHopper__BaseUrl=http://graphhopper:8989
+      - Database__Path=/data/bikeroutes.db
+      # Parametry generowania — to WARTOŚCI POCZĄTKOWE (seed) używane przy pierwszym starcie.
+      # Później zmieniaj je w aplikacji przez ⚙ Ustawienia (zapis w bazie, przetrwa restart).
+      - Generation__MaxDistanceKm=50     # maks. długość trasy (km)
+      - Generation__LoopTolerance=0.10   # dopuszczalne odchylenie długości pętli (0.10 = ±10%)
+      - Generation__LoopBudgetSeconds=10 # budżet czasu na generowanie pętli (s)
+      - Generation__AvgSpeedKmh=22       # średnia prędkość do liczenia czasu (km/h)
+    ports:
+      - "8200:8200"
+    volumes:
+      - /volume1/docker/bikeroutes/app-data:/data
+    restart: unless-stopped
+
+networks:
+  bikeroutes-net:
+    driver: bridge
